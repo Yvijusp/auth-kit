@@ -5,18 +5,19 @@ Reusable invite-only sign-in for TypeScript apps, built on [Better Auth](https:/
 ## Status
 
 Early work in progress: not ready to use yet, and not published to npm. So far it contains the
-framework-free rules, the database tables, the two queries the sign-in check needs and the Better
-Auth setup. There is no framework helper yet.
+framework-free rules, the database tables, the two queries the sign-in check needs, the Better Auth
+setup and a small Next.js helper.
 
-| Entry              | Contents             | Needs `drizzle-orm` | Needs `better-auth` |
-| ------------------ | -------------------- | ------------------- | ------------------- |
-| `auth-kit`         | framework-free rules | no                  | no                  |
-| `auth-kit/schema`  | Postgres tables      | yes                 | no                  |
-| `auth-kit/invites` | database queries     | yes                 | no                  |
-| `auth-kit/server`  | `createAuth`         | yes                 | yes                 |
+| Entry              | Contents                         | Needs `drizzle-orm` | Needs `better-auth` | Needs `next` |
+| ------------------ | -------------------------------- | ------------------- | ------------------- | ------------ |
+| `auth-kit`         | framework-free rules             | no                  | no                  | no           |
+| `auth-kit/schema`  | Postgres tables                  | yes                 | no                  | no           |
+| `auth-kit/invites` | database queries                 | yes                 | no                  | no           |
+| `auth-kit/server`  | `createAuth`, `getCurrentUserId` | yes                 | yes                 | no           |
+| `auth-kit/next`    | `createNextHelpers`              | yes                 | yes                 | yes          |
 
-Both are optional peer dependencies. The supported ranges are `drizzle-orm` `^1.0.0-rc.4` (0.45 is
-not supported) and `better-auth` `^1.7.7`.
+All three are optional peer dependencies. The supported ranges are `drizzle-orm` `^1.0.0-rc.4`
+(0.45 is not supported), `better-auth` `^1.7.7` and `next` `^16.0.0`.
 
 ## `createAuth`
 
@@ -55,6 +56,67 @@ Mount `auth.handler` at `/api/auth` and register these callback URLs with the pr
 A refused sign-in redirects to the `errorCallbackURL` you passed when starting it, with
 `?error=NOT_INVITED` (without one, to Better Auth's `/api/auth/error` page). The code and message
 are the same whatever the reason.
+
+## Reading the current user
+
+`getCurrentUserId` returns the signed-in user's id, or `null`. It throws if the session can't be
+checked, for example when the database is down.
+
+```ts
+import { getCurrentUserId } from "auth-kit/server";
+
+const userId = await getCurrentUserId(auth, request.headers);
+```
+
+It only reads: it does not extend the session, because it has no way to send back a new cookie.
+Better Auth extends sessions when the browser calls `/api/auth/get-session`, for example through
+`useSession` in its client. Without that, a session ends 7 days after sign-in.
+
+## Next.js
+
+For the App Router. Create `auth` with [`createAuth`](#createauth), then the helpers:
+
+```ts
+// lib/auth.ts
+import { createNextHelpers } from "auth-kit/next";
+import { createAuth } from "auth-kit/server";
+
+export const auth = createAuth({ /* as above */ });
+export const { GET, POST, getCurrentUserId } = createNextHelpers(auth);
+```
+
+```ts
+// app/api/auth/[...all]/route.ts
+export { GET, POST } from "@/lib/auth";
+```
+
+```ts
+// in a server component, server action or route handler
+const userId = await getCurrentUserId();
+```
+
+## Other frameworks
+
+`auth.handler` takes a standard `Request` and returns a `Response`, so it mounts directly in, for
+example, Hono:
+
+```ts
+app.on(["GET", "POST"], "/api/auth/*", (c) => auth.handler(c.req.raw));
+```
+
+For Node-style `req`/`res`, such as Express, use `toNodeHandler`. Mount it before any body parsing
+middleware:
+
+```ts
+import { toNodeHandler } from "better-auth/node";
+
+app.all("/api/auth/*splat", toNodeHandler(auth)); // Express 4: "/api/auth/*"
+app.use(express.json());
+```
+
+On the server, use `getCurrentUserId(auth, request.headers)`; for Node's header object, convert it
+first with `fromNodeHeaders` from `better-auth/node`. In the browser, use `createAuthClient` from
+`better-auth/react`, `better-auth/vue`, `better-auth/svelte` or `better-auth/client`.
 
 ## `decideSignInAccess`
 

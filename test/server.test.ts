@@ -1,50 +1,26 @@
-import { PGlite } from "@electric-sql/pglite";
 import { isAPIError } from "better-auth/api";
-import { generateDrizzleJson, generateMigration } from "drizzle-kit/api-postgres";
 import { eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/pglite";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { NOT_INVITED_ERROR } from "../src/index.js";
 import * as schema from "../src/schema.js";
-import { createAuth, type ProviderCredentials } from "../src/server.js";
+import { createAuth, getCurrentUserId, type ProviderCredentials } from "../src/server.js";
+import {
+  auth,
+  BASE_URL,
+  build,
+  db,
+  OWNER,
+  post,
+  PROVIDERS,
+  SECRET,
+  signInWithDiscord,
+  useTestDatabase
+} from "./helpers.js";
 
-const { account, invite, session, user, verification } = schema;
-
-const client = new PGlite();
-const db = drizzle({ client });
-
-const OWNER = "owner@example.com";
-const BASE_URL = "http://localhost:3000";
-const SECRET = "Zq8vN2rT5yB7mK1pW4xC9dF6gH3jL0sAeUiOtRnY";
+const { account, invite, session, user } = schema;
 const FROM_GOOGLE = { method: "oauth", oauth: { providerId: "google" } } as const;
-const PROVIDERS = {
-  google: { clientId: "google-id", clientSecret: "google-secret" },
-  discord: { clientId: "discord-id", clientSecret: "discord-secret" }
-};
 
-const build = (ownerEmail: string | undefined = OWNER, providers: ProviderCredentials = PROVIDERS) =>
-  createAuth({ db, ownerEmail, providers, baseURL: BASE_URL, secret: SECRET });
-
-const auth = build();
-
-beforeAll(async () => {
-  const statements = await generateMigration(await generateDrizzleJson({}), await generateDrizzleJson(schema));
-  for (const statement of statements) {
-    await client.exec(statement);
-  }
-});
-
-beforeEach(async () => {
-  await db.delete(user);
-  await db.delete(invite);
-  await db.delete(verification);
-});
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
-
-afterAll(() => client.close());
+useTestDatabase();
 
 const internalAdapter = async (instance = auth) => (await instance.$context).internalAdapter;
 
@@ -175,15 +151,6 @@ describe("providers", () => {
   });
 });
 
-const post = (path: string, body: unknown) =>
-  auth.handler(
-    new Request(`${BASE_URL}/api/auth${path}`, {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: BASE_URL },
-      body: JSON.stringify(body)
-    })
-  );
-
 describe("starting sign-in", () => {
   it.each([
     ["google", "https://accounts.google.com/"],
@@ -203,43 +170,6 @@ describe("starting sign-in", () => {
 });
 
 describe("the OAuth callback", () => {
-  async function signInWithDiscord(email: string, verified = true) {
-    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
-      const url = decodeURIComponent(input instanceof Request ? input.url : String(input));
-      if (url === "https://discord.com/api/oauth2/token") {
-        return Response.json({ access_token: "token", token_type: "Bearer" });
-      }
-      if (url === "https://discord.com/api/users/@me") {
-        return Response.json({ id: "100000000000000000", username: "test", discriminator: "0", avatar: null, email, verified });
-      }
-      throw new Error(`unexpected request to ${url}`);
-    });
-
-    const started = await post("/sign-in/social", {
-      provider: "discord",
-      callbackURL: "/home",
-      errorCallbackURL: "/sign-in"
-    });
-    const { url } = (await started.json()) as { url: string };
-    const state = new URL(url).searchParams.get("state")!;
-    const cookie = started.headers
-      .getSetCookie()
-      .map((value) => value.split(";")[0])
-      .join("; ");
-
-    const response = await auth.handler(
-      new Request(`${BASE_URL}/api/auth/callback/discord?code=code&state=${encodeURIComponent(state)}`, {
-        headers: { cookie }
-      })
-    );
-    return {
-      location: new URL(response.headers.get("location")!, BASE_URL),
-      hasSessionCookie: response.headers
-        .getSetCookie()
-        .some((value) => value.startsWith("better-auth.session_token="))
-    };
-  }
-
   const expectRefused = ({ location, hasSessionCookie }: Awaited<ReturnType<typeof signInWithDiscord>>) => {
     expect(location.pathname).toBe("/sign-in");
     expect(location.searchParams.get("error")).toBe(NOT_INVITED_ERROR);
@@ -272,5 +202,66 @@ describe("the OAuth callback", () => {
 
     expectRefused(await signInWithDiscord("friend@example.com"));
     expect(await rowCounts()).toEqual({ users: 1, sessions: 1, accounts: 1 });
+  });
+});
+
+describe("getCurrentUserId", () => {
+  async function signedIn() {
+    await addInvite("friend@example.com");
+    const { cookie } = await signInWithDiscord("friend@example.com");
+    const [row] = await db.select({ id: user.id }).from(user);
+    return { cookie, userId: row!.id };
+  }
+
+  const read = (cookie: string) => getCurrentUserId(auth, new Headers({ cookie }));
+
+  it("returns the id of the signed-in user", async () => {
+    const { cookie, userId } = await signedIn();
+
+    expect(await read(cookie)).toBe(userId);
+  });
+
+  it("returns null without a cookie", async () => {
+    await signedIn();
+
+    expect(await getCurrentUserId(auth, new Headers())).toBeNull();
+  });
+
+  it("returns null for a tampered cookie", async () => {
+    const { cookie } = await signedIn();
+    const tampered = cookie.replace("session_token=", "session_token=x");
+
+    expect(tampered).not.toBe(cookie);
+    expect(await read(tampered)).toBeNull();
+  });
+
+  it("returns null once the session is deleted", async () => {
+    const { cookie } = await signedIn();
+
+    await db.delete(session);
+
+    expect(await read(cookie)).toBeNull();
+  });
+
+  it("does not extend a session that is due for a refresh", async () => {
+    const { cookie, userId } = await signedIn();
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+    await db.update(session).set({ expiresAt });
+
+    expect(await read(cookie)).toBe(userId);
+    expect(await db.select({ expiresAt: session.expiresAt }).from(session)).toEqual([{ expiresAt }]);
+  });
+
+  it("throws instead of reporting signed out when the database fails", async () => {
+    const { cookie } = await signedIn();
+    const failure = new Error("database down");
+    const adapter = await internalAdapter();
+    const findSession = vi.spyOn(adapter, "findSession").mockRejectedValue(failure);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await expect(read(cookie)).rejects.toMatchObject({ status: "INTERNAL_SERVER_ERROR", cause: failure });
+
+    findSession.mockRestore();
+    log.mockRestore();
   });
 });
