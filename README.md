@@ -4,7 +4,7 @@ Reusable invite-only sign-in for TypeScript apps, built on [Better Auth](https:/
 
 ## Status
 
-Early work in progress: not ready to use yet, and not published to npm. So far it contains the
+Early work in progress, and not published to npm. So far it contains the
 framework-free rules, the database tables, the two queries the sign-in check needs, the Better Auth
 setup and a small Next.js helper.
 
@@ -18,6 +18,18 @@ setup and a small Next.js helper.
 
 All three are optional peer dependencies. The supported ranges are `drizzle-orm` `^1.0.0-rc.4`
 (0.45 is not supported), `better-auth` `^1.7.7` and `next` `^16.0.0`.
+
+## Install
+
+Each [release](https://github.com/Yvijusp/auth-kit/releases) has the built package attached. Install
+it from its link, along with the peer dependencies you need from the table above:
+
+```sh
+npm install https://github.com/Yvijusp/auth-kit/releases/download/v0.1.0/auth-kit-0.1.0.tgz
+bun add https://github.com/Yvijusp/auth-kit/releases/download/v0.1.0/auth-kit-0.1.0.tgz
+```
+
+To update, install the link of a newer release.
 
 ## `createAuth`
 
@@ -205,3 +217,7 @@ npm run build      # compile to dist/
 npm test
 npm run typecheck
 ```
+
+To release, change the version with `npm version <version> --no-git-tag-version`, merge that to
+`main`, then push a matching tag such as `v0.2.0`. GitHub Actions tests it, builds it and creates
+the release. Don't replace the file of an existing release: apps pin its checksum in their lockfile.
