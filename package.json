@@ -11,6 +11,14 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./schema": {
+      "types": "./dist/schema.d.ts",
+      "default": "./dist/schema.js"
+    },
+    "./invites": {
+      "types": "./dist/invites.d.ts",
+      "default": "./dist/invites.js"
     }
   },
   "files": [
@@ -23,7 +31,18 @@
     "prepack": "npm run build"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "drizzle-kit": "^1.0.0-rc.5",
+    "drizzle-orm": "^1.0.0-rc.5",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
+  },
+  "peerDependencies": {
+    "drizzle-orm": "^1.0.0-rc.4"
+  },
+  "peerDependenciesMeta": {
+    "drizzle-orm": {
+      "optional": true
+    }
   }
 }
