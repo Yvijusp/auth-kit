@@ -5,17 +5,56 @@ Reusable invite-only sign-in for TypeScript apps, built on [Better Auth](https:/
 ## Status
 
 Early work in progress: not ready to use yet, and not published to npm. So far it contains the
-framework-free rules, the database tables and the two queries the sign-in check needs. There is no
-Better Auth configuration or framework helper yet.
+framework-free rules, the database tables, the two queries the sign-in check needs and the Better
+Auth setup. There is no framework helper yet.
 
-| Entry              | Contents             | Needs `drizzle-orm` |
-| ------------------ | -------------------- | ------------------- |
-| `auth-kit`         | framework-free rules | no                  |
-| `auth-kit/schema`  | Postgres tables      | yes                 |
-| `auth-kit/invites` | database queries     | yes                 |
+| Entry              | Contents             | Needs `drizzle-orm` | Needs `better-auth` |
+| ------------------ | -------------------- | ------------------- | ------------------- |
+| `auth-kit`         | framework-free rules | no                  | no                  |
+| `auth-kit/schema`  | Postgres tables      | yes                 | no                  |
+| `auth-kit/invites` | database queries     | yes                 | no                  |
+| `auth-kit/server`  | `createAuth`         | yes                 | yes                 |
 
-`drizzle-orm` is an optional peer dependency. The supported range is `^1.0.0-rc.4`; 0.45 is not
-supported.
+Both are optional peer dependencies. The supported ranges are `drizzle-orm` `^1.0.0-rc.4` (0.45 is
+not supported) and `better-auth` `^1.7.7`.
+
+## `createAuth`
+
+Returns a [Better Auth](https://www.better-auth.com/docs) instance with invite-only Google and/or
+Discord sign-in. Your database needs the [tables](#tables) below.
+
+```ts
+import { createAuth } from "auth-kit/server";
+
+export const auth = createAuth({
+  db,
+  ownerEmail: process.env.OWNER_EMAIL,
+  providers: {
+    google: {
+      clientId: process.env.GOOGLE_CLIENT_ID!,
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET!
+    }
+  },
+  baseURL: process.env.BETTER_AUTH_URL,
+  secret: process.env.BETTER_AUTH_SECRET
+});
+```
+
+auth-kit reads no environment variables; your app passes the values. Better Auth itself does: it
+falls back to `BETTER_AUTH_SECRET` and `BETTER_AUTH_URL` when `secret` and `baseURL` are omitted,
+and `BETTER_AUTH_SECRETS`, if set, takes precedence over `secret`. Set the base URL in production.
+
+Configure at least one provider, and leave out the ones you don't use. A provider with an empty or
+missing id or secret throws.
+
+Mount `auth.handler` at `/api/auth` and register these callback URLs with the providers:
+
+- `https://your-app.example.com/api/auth/callback/google`
+- `https://your-app.example.com/api/auth/callback/discord`
+
+A refused sign-in redirects to the `errorCallbackURL` you passed when starting it, with
+`?error=NOT_INVITED` (without one, to Better Auth's `/api/auth/error` page). The code and message
+are the same whatever the reason.
 
 ## `decideSignInAccess`
 

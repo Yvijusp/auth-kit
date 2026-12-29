@@ -19,6 +19,10 @@
     "./invites": {
       "types": "./dist/invites.d.ts",
       "default": "./dist/invites.js"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "default": "./dist/server.js"
     }
   },
   "files": [
@@ -32,15 +36,20 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.4",
+    "better-auth": "^1.7.7",
     "drizzle-kit": "^1.0.0-rc.5",
     "drizzle-orm": "^1.0.0-rc.5",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   },
   "peerDependencies": {
+    "better-auth": "^1.7.7",
     "drizzle-orm": "^1.0.0-rc.4"
   },
   "peerDependenciesMeta": {
+    "better-auth": {
+      "optional": true
+    },
     "drizzle-orm": {
       "optional": true
     }
