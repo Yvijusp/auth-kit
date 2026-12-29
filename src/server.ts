@@ -24,6 +24,21 @@ export type CreateAuthOptions = {
   secret?: string | undefined;
 };
 
+export type SessionReader = {
+  api: {
+    getSession(input: {
+      headers: Headers;
+      query: { disableRefresh: boolean };
+    }): Promise<{ user: { id: string } } | null>;
+  };
+};
+
+export async function getCurrentUserId(auth: SessionReader, headers: Headers): Promise<string | null> {
+  // A refresh here would extend the session in the database while the new cookie is thrown away.
+  const session = await auth.api.getSession({ headers, query: { disableRefresh: true } });
+  return session?.user.id ?? null;
+}
+
 export function createAuth({ db, ownerEmail, providers, baseURL, secret }: CreateAuthOptions) {
   const socialProviders = readProviders(providers);
 

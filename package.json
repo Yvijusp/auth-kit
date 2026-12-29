@@ -23,6 +23,10 @@
     "./server": {
       "types": "./dist/server.d.ts",
       "default": "./dist/server.js"
+    },
+    "./next": {
+      "types": "./dist/next.d.ts",
+      "default": "./dist/next.js"
     }
   },
   "files": [
@@ -39,18 +43,23 @@
     "better-auth": "^1.7.7",
     "drizzle-kit": "^1.0.0-rc.5",
     "drizzle-orm": "^1.0.0-rc.5",
+    "next": "^16.5.3",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   },
   "peerDependencies": {
     "better-auth": "^1.7.7",
-    "drizzle-orm": "^1.0.0-rc.4"
+    "drizzle-orm": "^1.0.0-rc.4",
+    "next": "^16.0.0"
   },
   "peerDependenciesMeta": {
     "better-auth": {
       "optional": true
     },
     "drizzle-orm": {
+      "optional": true
+    },
+    "next": {
       "optional": true
     }
   }
